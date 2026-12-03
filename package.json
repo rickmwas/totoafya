@@ -29,9 +29,7 @@
     "test:security": "npx vitest run tests/security"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
-  },
-  "dependencies": {
-    "supabase": "^2.109.1"
+    "concurrently": "^9.2.1",
+    "supabase": "^3.5.0"
   }
 }
