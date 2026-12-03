@@ -6,6 +6,8 @@ import {
   generateVaccinationSchedule,
   calculateDaysDifference,
   KEPI_7_VISIT_DEFINITIONS,
+  isLakeEndemicCounty,
+  LAKE_ENDEMIC_COUNTIES,
 } from '../vaccines';
 
 describe('Vaccination Schedule Business Logic (KEPI 7-Visit Cascade)', () => {
@@ -124,6 +126,131 @@ describe('Vaccination Schedule Business Logic (KEPI 7-Visit Cascade)', () => {
         expect(visit.clinicalNotesEn).toBeTruthy();
         expect(visit.clinicalNotesSw).toBeTruthy();
       }
+    });
+
+    it('generates the complete 9-visit schedule with 4 Malaria (RTS,S / R21) doses for Lake-endemic counties', () => {
+      const dob = '2026-01-01';
+      // 1. Pass county name directly
+      const kisumuSchedule = calculateKEPISchedule(dob, 'Kisumu');
+      expect(kisumuSchedule.isEndemic).toBe(true);
+      expect(kisumuSchedule.county).toBe('Kisumu');
+      expect(kisumuSchedule.visits).toHaveLength(9);
+      expect(kisumuSchedule.totalDoses).toBe(23); // 19 baseline + 4 malaria doses
+
+      // Visit 5: 6 Months (26 weeks) -> Vitamin A + Malaria 1
+      const v5 = kisumuSchedule.visits[4];
+      expect(v5.visitNumber).toBe(5);
+      expect(v5.targetAgeWeeks).toBe(26);
+      expect(v5.scheduledDate).toBe('2026-07-02');
+      expect(v5.vaccines.map((v) => v.antigen)).toEqual([
+        'Vitamin A Capsule 1 (100,000 IU)',
+        'Malaria 1 (RTS,S / R21)',
+      ]);
+      expect(v5.vaccines[1].diseaseTarget).toBe('Plasmodium falciparum Malaria');
+      expect(v5.vaccines[1].route).toBe('Intramuscular');
+      expect(v5.vaccines[1].doseNumber).toBe(1);
+
+      // Visit 6: 7 Months (30 weeks) -> Malaria 2
+      const v6 = kisumuSchedule.visits[5];
+      expect(v6.visitNumber).toBe(6);
+      expect(v6.targetAgeWeeks).toBe(30);
+      expect(v6.scheduledDate).toBe('2026-07-30'); // 2026-01-01 + 210 days
+      expect(v6.vaccines.map((v) => v.antigen)).toEqual(['Malaria 2 (RTS,S / R21)']);
+      expect(v6.vaccines[0].doseNumber).toBe(2);
+
+      // Visit 7: 9 Months (39 weeks) -> MR 1 + Yellow Fever + Malaria 3
+      const v7 = kisumuSchedule.visits[6];
+      expect(v7.visitNumber).toBe(7);
+      expect(v7.targetAgeWeeks).toBe(39);
+      expect(v7.scheduledDate).toBe('2026-10-01');
+      expect(v7.vaccines.map((v) => v.antigen)).toEqual([
+        'Measles-Rubella 1 (MR 1)',
+        'Yellow Fever',
+        'Malaria 3 (RTS,S / R21)',
+      ]);
+      expect(v7.vaccines[2].doseNumber).toBe(3);
+
+      // Visit 8: 18 Months (78 weeks) -> MR 2 + Vitamin A 3
+      const v8 = kisumuSchedule.visits[7];
+      expect(v8.visitNumber).toBe(8);
+      expect(v8.targetAgeWeeks).toBe(78);
+      expect(v8.scheduledDate).toBe('2027-07-01');
+      expect(v8.vaccines.map((v) => v.antigen)).toEqual([
+        'Measles-Rubella 2 (MR 2 Booster)',
+        'Vitamin A Capsule 3 (200,000 IU)',
+      ]);
+
+      // Visit 9: 24 Months (104 weeks) -> Malaria 4 Booster
+      const v9 = kisumuSchedule.visits[8];
+      expect(v9.visitNumber).toBe(9);
+      expect(v9.targetAgeWeeks).toBe(104);
+      expect(v9.scheduledDate).toBe('2027-12-30'); // 2026-01-01 + 728 days
+      expect(v9.vaccines.map((v) => v.antigen)).toEqual(['Malaria 4 (RTS,S / R21)']);
+      expect(v9.vaccines[0].doseNumber).toBe(4);
+
+      // Also supports 3-arg signature calculateKEPISchedule(dob, childId, county)
+      const childSchedule = calculateKEPISchedule(dob, 'child-999', 'Siaya');
+      expect(childSchedule.childId).toBe('child-999');
+      expect(childSchedule.county).toBe('Siaya');
+      expect(childSchedule.isEndemic).toBe(true);
+      expect(childSchedule.visits).toHaveLength(9);
+      expect(childSchedule.totalDoses).toBe(23);
+
+      // Also supports object options signature
+      const objSchedule = calculateKEPISchedule(dob, { childId: 'child-888', county: 'Homa Bay' });
+      expect(objSchedule.childId).toBe('child-888');
+      expect(objSchedule.county).toBe('Homa Bay');
+      expect(objSchedule.isEndemic).toBe(true);
+      expect(objSchedule.visits).toHaveLength(9);
+    });
+
+    it('returns non-endemic 7-visit schedule for non-endemic counties', () => {
+      const schedule = calculateKEPISchedule('2026-01-01', 'Nairobi');
+      expect(schedule.county).toBe('Nairobi');
+      expect(schedule.isEndemic).toBe(false);
+      expect(schedule.visits).toHaveLength(7);
+      expect(schedule.totalDoses).toBe(19);
+    });
+  });
+
+  describe('isLakeEndemicCounty helper', () => {
+    it('returns true for all 10 Lake-endemic counties with various casing and formatting', () => {
+      const expectedEndemicCounties = [
+        'Kisumu',
+        'Siaya',
+        'Homa Bay',
+        'Migori',
+        'Kisii',
+        'Nyamira',
+        'Kakamega',
+        'Vihiga',
+        'Bungoma',
+        'Busia',
+      ];
+
+      expect(LAKE_ENDEMIC_COUNTIES).toEqual(expectedEndemicCounties);
+
+      for (const county of expectedEndemicCounties) {
+        expect(isLakeEndemicCounty(county)).toBe(true);
+        expect(isLakeEndemicCounty(county.toLowerCase())).toBe(true);
+        expect(isLakeEndemicCounty(county.toUpperCase())).toBe(true);
+        expect(isLakeEndemicCounty(`  ${county}  `)).toBe(true);
+      }
+
+      // Formatting variations (hyphens / spacing)
+      expect(isLakeEndemicCounty('homa-bay')).toBe(true);
+      expect(isLakeEndemicCounty('homabay')).toBe(true);
+      expect(isLakeEndemicCounty('Homa_Bay')).toBe(true);
+    });
+
+    it('returns false for non-endemic counties or invalid input', () => {
+      expect(isLakeEndemicCounty('Nairobi')).toBe(false);
+      expect(isLakeEndemicCounty('Kiambu')).toBe(false);
+      expect(isLakeEndemicCounty('Mombasa')).toBe(false);
+      expect(isLakeEndemicCounty('Garissa')).toBe(false);
+      expect(isLakeEndemicCounty('')).toBe(false);
+      expect(isLakeEndemicCounty(null as any)).toBe(false);
+      expect(isLakeEndemicCounty(undefined as any)).toBe(false);
     });
   });
 

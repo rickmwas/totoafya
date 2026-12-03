@@ -86,7 +86,7 @@ export function AppointmentBanner({
         {facility && (
           <div className="flex items-center gap-1.5">
             <MapPin className="w-4 h-4 text-[#718096] shrink-0" aria-hidden="true" />
-            <span className="truncate">{facility}</span>
+            <span className="break-words">{facility}</span>
           </div>
         )}
       </div>

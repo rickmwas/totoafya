@@ -1,9 +1,10 @@
 import db from '@/api/totoafyaClient';
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Bot, User } from 'lucide-react';
+import { Send, Bot, User, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import ReactMarkdown from 'react-markdown';
 import { differenceInWeeks, differenceInDays, parseISO } from 'date-fns';
+import { evaluateDangerSigns } from '@totoafya/business-logic';
 
 export default function PatientChatbot({ mother, children, lang, className, initialInput }) {
   const chatbotEnabled = db.features.isEnabled('enable-chatbot');
@@ -50,22 +51,23 @@ export default function PatientChatbot({ mother, children, lang, className, init
 
   const buildContext = () => {
     const weeksPregnant = mother?.lmp ? differenceInWeeks(new Date(), parseISO(mother.lmp)) : null;
+    // KDPA 2019 Tokenized PII Redaction: Direct personal identifiers are strictly tokenized
     return `
-PATIENT CONTEXT:
-- Name: ${mother?.full_name || '—'}
+PATIENT CONTEXT (KDPA 2019 REDACTED):
+- Patient ID: [TOKENIZED_PATIENT_${mother?.id ? 'HASHED' : 'ANON'}]
 - Caregiver Type: ${caregiverType}
 - Pregnancy status: ${mother?.pregnancy_status || '—'}
 - Weeks pregnant: ${weeksPregnant ?? '—'}
 - EDD: ${mother?.edd || '—'}
 - Risk level: ${mother?.risk_level || 'low'} (score: ${mother?.risk_score ?? '—'})
 - Gravida: ${mother?.gravida ?? '—'}, Parity: ${mother?.parity ?? '—'}
-- County: ${mother?.county || '—'}, Facility: ${mother?.facility_name || '—'}
+- County: ${mother?.county || '—'}
 - Language preference: ${lang === 'sw' ? 'Swahili' : 'English'}
 
 CHILDREN (${children.length}):
-${children.map(c => {
+${children.map((c, idx) => {
   const ageMonths = c.date_of_birth ? Math.floor(differenceInDays(new Date(), parseISO(c.date_of_birth)) / 30) : null;
-  return `- ${c.full_name}, ${ageMonths !== null ? `${ageMonths} months old` : ''}, gender: ${c.gender}, status: ${c.health_status || 'healthy'}`;
+  return `- Child ${idx + 1}: ${ageMonths !== null ? `${ageMonths} months old` : ''}, gender: ${c.gender || '—'}, status: ${c.health_status || 'healthy'}`;
 }).join('\n') || 'None'}
 
 You are a warm, supportive maternal and child health AI assistant for TotoAfya Digital in Kenya. Use WHO/Kenya MoH guidelines. Respond in ${lang === 'sw' ? 'Swahili' : 'English'}. Be clear, empathetic, and practical. Always recommend seeking professional care for serious concerns. Keep responses concise.
@@ -78,14 +80,27 @@ CRITICAL INSTRUCTIONS regarding Caregiver Type:
 
   const sendMessage = async () => {
     if (!input.trim() || loading) return;
-    const userMsg = { role: 'user', content: input.trim() };
+    const textToSend = input.trim();
+    const userMsg = { role: 'user', content: textToSend };
     setMessages(prev => [...prev, userMsg]);
     setInput('');
+
+    // 1. Fail-Closed Emergency Regex Sniffer (KDPA 2019 / Clinical Safety Guardrail)
+    const dangerEval = evaluateDangerSigns(textToSend);
+    if (dangerEval.isEmergency) {
+      const alertNotice = lang === 'sw'
+        ? `🚨 ONYO LA HARAKA LA KLINIKI: Dalili uliyotaja (${dangerEval.redFlags.join(', ')}) ni dalili hatari ya uzazi. Usisubiri majibu ya AI. Nenda kituo cha afya au hospitali mara moja au piga nambari ya dharura 1190.`
+        : `🚨 CRITICAL CLINICAL ALERT: The symptom mentioned (${dangerEval.redFlags.join(', ')}) indicates an acute obstetric emergency. Do not wait for AI advice. Proceed to the nearest health facility immediately or call 1190.`;
+      setMessages(prev => [...prev, { role: 'assistant', content: alertNotice, isEmergency: true }]);
+      return;
+    }
+
     setLoading(true);
 
-    const history = messages.slice(-6).map(m => `${m.role === 'user' ? 'Patient' : 'AI'}: ${m.content}`).join('\n');
+    try {
+      const history = messages.slice(-6).map(m => `${m.role === 'user' ? 'Patient' : 'AI'}: ${m.content}`).join('\n');
 
-    const prompt = `${buildContext()}
+      const prompt = `${buildContext()}
 
 RECENT CONVERSATION:
 ${history}
@@ -94,9 +109,17 @@ Patient: ${userMsg.content}
 
 AI:`;
 
-    const response = await db.integrations.Core.InvokeLLM({ prompt });
-    setMessages(prev => [...prev, { role: 'assistant', content: response }]);
-    setLoading(false);
+      const response = await db.integrations.Core.InvokeLLM({ prompt });
+      setMessages(prev => [...prev, { role: 'assistant', content: response }]);
+    } catch (err) {
+      console.error('Error invoking LLM in PatientChatbot:', err);
+      const fallback = lang === 'sw'
+        ? 'Huduma ya AI haipatikani kwa muda. Ikiwa una dalili za hatari kama kuvuja damu au homa kali, fika kituo cha afya mara moja.'
+        : 'The AI assistant is momentarily unavailable. If experiencing acute symptoms such as bleeding or high fever, please proceed to your nearest health facility.';
+      setMessages(prev => [...prev, { role: 'assistant', content: fallback }]);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleKey = (e) => {
@@ -116,6 +139,24 @@ AI:`;
 
   return (
     <div className={cn("flex flex-col h-[520px] bg-white rounded-[32px] border border-[#e5e7eb] shadow-sm overflow-hidden animate-slide-up", className)}>
+      {/* Deprecation & KDPA 2019 Security Banner */}
+      <div className="bg-[#FEF3C7] border-b border-[#F59E0B] px-4 py-2 flex items-center justify-between text-xs text-[#92400E]">
+        <div className="flex items-center gap-1.5 font-medium">
+          <AlertTriangle size={14} className="text-[#D97706] shrink-0" />
+          <span>
+            {lang === 'sw'
+              ? 'Sehemu hii imepitwa na wakati. Mfumo rasmi wa AI ni SCR-18.'
+              : 'Deprecated component. Canonical fail-closed assistant is SCR-18.'}
+          </span>
+        </div>
+        <a
+          href="/ai-health"
+          className="ml-2 font-bold underline text-[#B45309] hover:text-[#78350F] shrink-0"
+        >
+          {lang === 'sw' ? 'Fungua SCR-18 →' : 'Launch SCR-18 →'}
+        </a>
+      </div>
+
       {/* Mini Info Header */}
       <div className="px-5 py-4 border-b border-[#e5e7eb] flex items-center gap-3 bg-gradient-to-r from-toto-teal/5 to-transparent flex-shrink-0">
         <div className="w-9 h-9 rounded-full bg-toto-teal flex items-center justify-center shadow-sm">
