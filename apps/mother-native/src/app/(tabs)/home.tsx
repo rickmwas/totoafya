@@ -33,6 +33,8 @@ export default function HomeScreen() {
   const price = selectedPlan === 'monthly' ? 150 : 1000;
   const isExpired = mother?.subscription_status === 'expired' || user?.subscription_status === 'expired';
 
+  const [checkoutRequestId, setCheckoutRequestId] = React.useState<string | null>(null);
+
   const handlePaywallSubmit = async () => {
     if (!phone.match(/^(?:\+254|0)?(7|1)\d{8}$/)) {
       setPaywallError('Please enter a valid Safaricom M-Pesa number');
@@ -41,7 +43,8 @@ export default function HomeScreen() {
     setPaywallError(null);
     setPaywallStep('sending');
     try {
-      await dataClient.payments.initiateSTKPush(phone, price, selectedPlan);
+      const { checkoutRequestId: reqId } = await dataClient.payments.initiateSTKPush(phone, price, selectedPlan);
+      setCheckoutRequestId(reqId);
       setTimeout(() => {
         setPaywallStep('pin_sent');
       }, 1000);
@@ -52,21 +55,21 @@ export default function HomeScreen() {
   };
 
   const handlePaywallSuccess = async () => {
+    if (!checkoutRequestId) {
+      setPaywallError('No active payment checkout request found. Please initiate payment again.');
+      setPaywallStep('select');
+      return;
+    }
     setPaywallStep('sending');
     try {
-      const motherId = mother?.id || user?.mother_id;
-      const expDate = new Date();
-      if (selectedPlan === 'monthly') {
-        expDate.setMonth(expDate.getMonth() + 1);
-      } else {
-        expDate.setFullYear(expDate.getFullYear() + 1);
-      }
-
-      if (motherId) {
-        await dataClient.mothers.update(motherId, {
-          subscription_status: 'active',
-          subscription_expires_at: expDate.toISOString(),
-        });
+      const paymentStatus = await dataClient.payments.checkPaymentStatus(checkoutRequestId);
+      if (paymentStatus.status !== 'completed') {
+        setPaywallError(
+          paymentStatus.failureReason ||
+            `Payment not yet confirmed (status: ${paymentStatus.status}). Please complete the M-Pesa prompt and try again.`
+        );
+        setPaywallStep('pin_sent');
+        return;
       }
 
       setPaywallStep('success');
@@ -79,7 +82,7 @@ export default function HomeScreen() {
         setPaywallStep('select');
       }, 1500);
     } catch (err: any) {
-      setPaywallError(err.message || 'Payment completion failed');
+      setPaywallError(err.message || 'Payment verification failed');
       setPaywallStep('select');
     }
   };

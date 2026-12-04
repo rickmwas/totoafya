@@ -64,7 +64,7 @@ export default function FacilityNurses({ nurses, facilityId, onRefresh }) {
         full_name: fullName,
         email: email,
         role: role,
-        pin_code: hashCredential(pinCode),
+        pin_code: pinCode,
         badge_token: badgeToken ? hashCredential(badgeToken) : null,
       });
 

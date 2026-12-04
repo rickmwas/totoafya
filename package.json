@@ -29,7 +29,13 @@
     "test:security": "npx vitest run tests/security"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "concurrently": "^9.2.1",
+    "vitest": "^2.1.9"
+  },
+  "overrides": {
+    "lucide-react-native": {
+      "react": "$react"
+    }
   },
   "dependencies": {
     "supabase": "^2.109.1"

@@ -22,37 +22,48 @@ export const EMERGENCY_REGEX_PATTERNS = [
  * KDPA 2019 Compliant PII Tokenization & Redaction
  * Converts names, national IDs, and telephone numbers to ephemeral tokens (tok_m_...)
  */
+const PII_NAME_KEYS = new Set(['full_name', 'name', 'mother_name', 'caregiver_name', 'child_name', 'clinician_name']);
+const PII_PHONE_KEYS = new Set(['phone', 'telephone', 'mobile', 'emergency_phone', 'facility_phone']);
+const PII_ID_KEYS = new Set(['national_id', 'id_number', 'anc_number']);
+
+function redactString(input: string): string {
+  return input
+    .replace(/(\+?254|0)[17]\d{8}\b/g, 'tok_m_phone_9832')
+    .replace(/\b(id|national\s*id|kitambulisho)?\s*:?\s*(\d{6,8})\b/gi, 'tok_m_id_7411');
+}
+
+function redactContextValue(value: unknown, depth = 0): unknown {
+  if (depth > 6 || value === null || value === undefined) return value;
+  if (typeof value === 'string') return redactString(value);
+  if (Array.isArray(value)) return value.map((item) => redactContextValue(item, depth + 1));
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      const lowerKey = key.toLowerCase();
+      if (PII_NAME_KEYS.has(lowerKey)) {
+        out[key] = 'tok_m_name_3108';
+      } else if (PII_PHONE_KEYS.has(lowerKey)) {
+        out[key] = 'tok_m_phone_9832';
+      } else if (PII_ID_KEYS.has(lowerKey)) {
+        out[key] = 'tok_m_id_7411';
+      } else {
+        out[key] = redactContextValue(val, depth + 1);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
 export function redactPII(
   prompt: string,
   context?: Record<string, any>
 ): { sanitizedPrompt: string; sanitizedContext: Record<string, any> } {
-  let sanitizedPrompt = prompt;
-
-  // Redact Kenyan telephone numbers (+2547..., 07..., 01...)
-  sanitizedPrompt = sanitizedPrompt.replace(/(\+?254|0)[17]\d{8}\b/g, 'tok_m_phone_9832');
-
-  // Redact 6 to 8-digit national identifiers
-  sanitizedPrompt = sanitizedPrompt.replace(/\b(id|national\s*id|kitambulisho)?\s*:?\s*(\d{6,8})\b/gi, 'tok_m_id_7411');
-
-  const sanitizedContext: Record<string, any> = {};
-  if (context && typeof context === 'object') {
-    for (const [key, value] of Object.entries(context)) {
-      const lowerKey = key.toLowerCase();
-      if (['full_name', 'name', 'mother_name', 'caregiver_name'].includes(lowerKey)) {
-        sanitizedContext[key] = 'tok_m_name_3108';
-      } else if (['phone', 'telephone', 'mobile', 'emergency_phone'].includes(lowerKey)) {
-        sanitizedContext[key] = 'tok_m_phone_9832';
-      } else if (['national_id', 'id_number', 'anc_number'].includes(lowerKey)) {
-        sanitizedContext[key] = 'tok_m_id_7411';
-      } else if (typeof value === 'string') {
-        sanitizedContext[key] = value
-          .replace(/(\+?254|0)[17]\d{8}\b/g, 'tok_m_phone_9832')
-          .replace(/\b\d{7,8}\b/g, 'tok_m_id_7411');
-      } else {
-        sanitizedContext[key] = value;
-      }
-    }
-  }
+  const sanitizedPrompt = redactString(prompt);
+  const sanitizedContext =
+    context && typeof context === 'object'
+      ? (redactContextValue(context, 0) as Record<string, any>)
+      : {};
 
   return { sanitizedPrompt, sanitizedContext };
 }
