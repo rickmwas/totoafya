@@ -30,6 +30,12 @@
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
-    "supabase": "^3.5.0"
+    "supabase": "^3.5.0",
+    "vitest": "^2.1.9"
+  },
+  "overrides": {
+    "lucide-react-native": {
+      "react": "$react"
+    }
   }
 }

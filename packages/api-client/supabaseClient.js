@@ -279,6 +279,10 @@ const auth = {
           throw signUpError;
         }
 
+        if (!signUpData.session) {
+          throw new Error('Account created. Please confirm your email or sign in before completing profile activation.');
+        }
+
         // 3. Call the secure verify_and_activate_mother RPC function to link profile
         const { data: activateSuccess, error: activateError } = await supabase.rpc(
           'verify_and_activate_mother',
@@ -286,7 +290,7 @@ const auth = {
             p_identifier: identifier,
             p_activation_code: hashCredential(activationCode),
             p_user_id: signUpData.user.id,
-            p_pin_code: hashCredential(pin)
+            p_pin_code: pin
           }
         );
 
@@ -400,26 +404,16 @@ const auth = {
   },
   verifyNursePin: async (email, pin) => {
     if (!supabase) throw new Error('Supabase client not initialized. Check your environment variables.');
-    const hashedPin = hashCredential(pin);
-    const { data: nurse, error } = await supabase
-      .from('nurses')
-      .select('*')
-      .eq('email', email)
-      .eq('pin_code', hashedPin)
-      .maybeSingle();
+    const { data: nurse, error } = await supabase.rpc('verify_nurse_pin', {
+      p_email: email,
+      p_pin: pin,
+    });
 
-    if (error) throw error;
-    if (!nurse) throw new Error('Invalid PIN code');
+    if (error || !nurse) {
+      throw new Error('Invalid credentials');
+    }
 
-    return {
-      id: nurse.user_id || nurse.id,
-      email: nurse.email,
-      full_name: nurse.full_name,
-      role: nurse.role || 'nurse',
-      facility_id: nurse.facility_id,
-      nurse_id: nurse.id,
-      status: nurse.status
-    };
+    return nurse;
   },
   login: async (email, password) => {
     if (!supabase) throw new Error('Supabase client not initialized. Check your environment variables.');

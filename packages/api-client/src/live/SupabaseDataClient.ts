@@ -387,6 +387,10 @@ export class SupabaseAuthService implements IAuthService {
 
       if (signUpError) throw signUpError;
 
+      if (!signUpData.session) {
+        throw new Error('Account created. Please confirm your email or sign in before completing profile activation.');
+      }
+
       const { data: activateSuccess, error: activateError } = await this.supabase.rpc(
         'verify_and_activate_mother',
         {
@@ -466,6 +470,7 @@ export class SupabaseAuthService implements IAuthService {
   }
 
   async logout(): Promise<void> {
+    saveStoredOutbox([]);
     await this.supabase.auth.signOut();
   }
 
@@ -568,49 +573,45 @@ export class SupabasePaymentService implements IPaymentService {
       ? (phoneNumberOrParams.planId || phoneNumberOrParams.plan || 'monthly')
       : (planId || 'monthly');
 
-    try {
-      const { data, error } = await this.supabase.functions.invoke('mpesa-stk', {
-        body: { phone: phoneNumber, amount: finalAmount, planId: finalPlanId },
-      });
-      if (error) throw error;
-      return { checkoutRequestId: data.checkoutRequestId || data.CheckoutRequestID || data.id };
-    } catch (err: any) {
-      console.warn('[SupabasePaymentService] Edge Function invoke failed, creating mock checkout request:', err.message);
-      const fallbackId = `ws_CO_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      return { checkoutRequestId: fallbackId };
+    const { data, error } = await this.supabase.functions.invoke('mpesa-stk', {
+      body: { phone: phoneNumber, amount: finalAmount, planId: finalPlanId },
+    });
+    if (error || !data) {
+      throw new Error(error?.message || 'Payment service unavailable. Unable to initiate M-Pesa STK push.');
     }
+    const checkoutRequestId = data.checkoutRequestId || data.CheckoutRequestID || data.id;
+    if (!checkoutRequestId) {
+      throw new Error('Payment service did not return a valid checkoutRequestId.');
+    }
+    return { checkoutRequestId };
   }
 
   async checkPaymentStatus(checkoutRequestId: string): Promise<PaymentStatus> {
-    try {
-      const { data, error } = await this.supabase
-        .from('payments')
-        .select('*')
-        .or(`checkout_request_id.eq.${checkoutRequestId},id.eq.${checkoutRequestId}`)
-        .maybeSingle();
+    const { data, error } = await this.supabase
+      .from('payments')
+      .select('*')
+      .or(`checkout_request_id.eq.${checkoutRequestId},id.eq.${checkoutRequestId}`)
+      .maybeSingle();
 
-      if (error) throw error;
-      if (data) {
-        return {
-          checkoutRequestId,
-          status: (data.status as any) || 'completed',
-          amount: data.amount,
-          phoneNumber: data.phone_number || data.phone,
-          receiptNumber: data.mpesa_receipt_number || data.receipt_number,
-          failureReason: data.failure_reason,
-          updatedAt: data.updated_at || data.created_at || new Date().toISOString(),
-        };
-      }
-    } catch (err: any) {
-      console.warn('[SupabasePaymentService] Failed to check payment status:', err.message);
+    if (error) {
+      throw new Error(`Unable to verify payment status: ${error.message}`);
+    }
+    if (!data) {
+      return {
+        checkoutRequestId,
+        status: 'pending',
+        updatedAt: new Date().toISOString(),
+      };
     }
 
     return {
       checkoutRequestId,
-      status: 'completed',
-      amount: 150,
-      receiptNumber: `QK${Math.floor(10000000 + Math.random() * 90000000)}`,
-      updatedAt: new Date().toISOString(),
+      status: (data.status as any) || 'pending',
+      amount: data.amount,
+      phoneNumber: data.phone_number || data.phone,
+      receiptNumber: data.mpesa_receipt_number || data.receipt_number,
+      failureReason: data.failure_reason,
+      updatedAt: data.updated_at || data.created_at || new Date().toISOString(),
     };
   }
 
@@ -625,10 +626,10 @@ export class SupabasePaymentService implements IPaymentService {
       if (!error && data) {
         return {
           motherId,
-          status: (data.subscription_status as any) || 'active',
+          status: (data.subscription_status as any) || 'inactive',
           planId: data.subscription_plan || 'monthly',
           expiresAt: data.subscription_expires_at,
-          autoRenew: true,
+          autoRenew: false,
         };
       }
     } catch (err: any) {
@@ -637,10 +638,9 @@ export class SupabasePaymentService implements IPaymentService {
 
     return {
       motherId,
-      status: 'active',
+      status: 'inactive',
       planId: 'monthly',
-      expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
-      autoRenew: true,
+      autoRenew: false,
     };
   }
 }
@@ -661,12 +661,17 @@ export class SupabaseAIService implements IAIService {
       if (error) throw error;
 
       const responseText =
+        data?.response ||
         data?.data?.summary ||
         data?.data?.response ||
         data?.data ||
         data?.summary ||
         (typeof data === 'string' ? data : '');
-      const isEmergency = data?.data?.risk_level === 'high' || data?.emergencyDetected === true || false;
+      const isEmergency =
+        data?.isEmergency === true ||
+        data?.emergencyDetected === true ||
+        data?.data?.risk_level === 'high' ||
+        false;
 
       if (responseText) {
         return {
@@ -947,13 +952,29 @@ export class SupabaseDataClient implements IDataClient {
     const errors: Array<{ id: string; error: string; entity?: string; action?: string }> = [];
     let syncedCount = 0;
 
-    // 1. Try batch RPC first if available
+    // Submit batch solely through idempotent apply_offline_mutations RPC (no direct REST fallback)
     try {
       const { data, error } = await this.supabase.rpc('apply_offline_mutations', {
         mutations: outbox,
       });
 
-      if (!error && data?.success) {
+      if (error) {
+        for (const item of outbox) {
+          item.attempts++;
+          remainingOutbox.push(item);
+          errors.push({ id: item.client_mutation_id, error: error.message, entity: item.table, action: item.action });
+        }
+        saveStoredOutbox(remainingOutbox);
+        this.notifyListeners();
+        return {
+          success: false,
+          syncedCount: 0,
+          errors,
+          timestamp: new Date().toISOString(),
+        };
+      }
+
+      if (data?.success && !Array.isArray(data?.results)) {
         saveStoredOutbox([]);
         this.notifyListeners();
         return {
@@ -962,53 +983,56 @@ export class SupabaseDataClient implements IDataClient {
           timestamp: new Date().toISOString(),
         };
       }
-    } catch (e) {
-      // Fallback to sequential outbox item execution
-    }
 
-    // 2. Sequential fallback execution with idempotency tracking
-    for (const item of outbox) {
-      try {
-        let opError = null;
-
-        if (item.action === 'create') {
-          const { error } = await this.supabase.from(item.table).insert([item.payload]);
-          opError = error;
-        } else if (item.action === 'update') {
-          const { error } = await this.supabase.from(item.table).update(item.payload).eq('id', item.record_id);
-          opError = error;
-        } else if (item.action === 'delete') {
-          const { error } = await this.supabase.from(item.table).delete().eq('id', item.record_id);
-          opError = error;
-        }
-
-        if (opError) {
-          if (opError.message && (opError.message.includes('duplicate') || opError.code === '23505')) {
-            syncedCount++;
-          } else {
-            item.attempts++;
-            remainingOutbox.push(item);
-            errors.push({ id: item.client_mutation_id, error: opError.message, entity: item.table, action: item.action });
+      const resultById = new Map<string, { status: string; error?: string }>();
+      if (Array.isArray(data?.results)) {
+        for (const res of data.results) {
+          if (res?.client_mutation_id) {
+            resultById.set(res.client_mutation_id, res);
           }
-        } else {
-          syncedCount++;
         }
-      } catch (err: any) {
+      }
+
+      for (const item of outbox) {
+        const res = resultById.get(item.client_mutation_id);
+        if (res && (res.status === 'applied' || res.status === 'skipped')) {
+          syncedCount++;
+        } else {
+          item.attempts++;
+          remainingOutbox.push(item);
+          errors.push({
+            id: item.client_mutation_id,
+            error: res?.error || 'Mutation failed during batch sync',
+            entity: item.table,
+            action: item.action,
+          });
+        }
+      }
+
+      saveStoredOutbox(remainingOutbox);
+      this.notifyListeners();
+
+      return {
+        success: errors.length === 0,
+        syncedCount,
+        errors: errors.length > 0 ? errors : undefined,
+        timestamp: new Date().toISOString(),
+      };
+    } catch (err: any) {
+      for (const item of outbox) {
         item.attempts++;
         remainingOutbox.push(item);
-        errors.push({ id: item.client_mutation_id, error: err.message, entity: item.table, action: item.action });
+        errors.push({ id: item.client_mutation_id, error: err?.message || 'Network or RPC failure', entity: item.table, action: item.action });
       }
+      saveStoredOutbox(remainingOutbox);
+      this.notifyListeners();
+      return {
+        success: false,
+        syncedCount: 0,
+        errors,
+        timestamp: new Date().toISOString(),
+      };
     }
-
-    saveStoredOutbox(remainingOutbox);
-    this.notifyListeners();
-
-    return {
-      success: errors.length === 0,
-      syncedCount,
-      errors: errors.length > 0 ? errors : undefined,
-      timestamp: new Date().toISOString(),
-    };
   }
 
   async triggerSync(): Promise<SyncResult> {
@@ -1027,9 +1051,9 @@ export class SupabaseDataClient implements IDataClient {
       const msg = err instanceof Error ? err.message : String(err);
       console.warn('[ClinicalAI] Edge function invoke failed, fallback to local guidance:', msg);
       return {
-        risk_score: 20,
-        risk_level: 'low',
-        summary: 'Emergency guidance: For acute symptoms, proceed immediately to the nearest healthcare center.',
+        risk_score: 75,
+        risk_level: 'high',
+        summary: 'AI service is currently unavailable. If you or your baby have any acute symptoms or danger signs, proceed immediately to the nearest healthcare center.',
         disclaimer: 'Offline safety fallback advisory.',
       };
     }

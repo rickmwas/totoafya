@@ -66,30 +66,35 @@ serve(async (req) => {
       });
     }
 
-    if (supabaseUrl && supabaseAnonKey) {
-      const token = authHeader.replace(/^Bearer\s+/i, '');
-      const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-        global: { headers: { Authorization: `Bearer ${token}` } },
+    if (!supabaseUrl || !supabaseAnonKey) {
+      return new Response(JSON.stringify({ error: 'Server authentication configuration missing' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 500,
       });
+    }
 
-      const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-      if (authError || !user) {
-        return new Response(JSON.stringify({ error: 'Unauthorized: Invalid or expired session' }), {
+    const token = authHeader.replace(/^Bearer\s+/i, '');
+    const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+    });
+
+    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !user) {
+      return new Response(JSON.stringify({ error: 'Unauthorized: Invalid or expired session' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 401,
+      });
+    }
+
+    // 2. Check rate limit
+    if (!checkRateLimit(user.id)) {
+      return new Response(
+        JSON.stringify({ error: 'Rate limit exceeded: Please wait before sending more questions.' }),
+        {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          status: 401,
-        });
-      }
-
-      // 2. Check rate limit
-      if (!checkRateLimit(user.id)) {
-        return new Response(
-          JSON.stringify({ error: 'Rate limit exceeded: Please wait before sending more questions.' }),
-          {
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-            status: 429,
-          }
-        );
-      }
+          status: 429,
+        }
+      );
     }
 
     // 3. Parse request payload
@@ -126,13 +131,16 @@ serve(async (req) => {
       );
     }
 
-    // 5. KDPA 2019 PII Redaction
+    // 5. KDPA 2019 PII Redaction & Payload Bounds
     const { sanitizedPrompt, sanitizedContext } = redactPII(prompt.slice(0, 1500).trim(), context);
+    const serializedContext = JSON.stringify(sanitizedContext).slice(0, 8192);
 
     if (!geminiApiKey) {
       return new Response(
         JSON.stringify({
           success: true,
+          fallback: true,
+          isMock: true,
           data: language === 'sw'
             ? 'Ushauri wa kliniki kulingana na miongozo ya Kenya MoH: Hakikisha unahudhuria kliniki ya ANC na kula vyakula vyenye madini ya chuma na protini.'
             : 'Clinical guidance per Kenya MoH: Ensure routine ANC clinic attendance and balanced nutrition rich in iron and protein.',
@@ -156,7 +164,7 @@ serve(async (req) => {
         role: 'user',
         parts: [
           {
-            text: `${KENYA_MOH_SYSTEM_PROMPT}\n\nPatient Context:\n${JSON.stringify(sanitizedContext)}\n\nCaregiver Question:\n${sanitizedPrompt}`,
+            text: `${KENYA_MOH_SYSTEM_PROMPT}\n\nPatient Context:\n${serializedContext}\n\nCaregiver Question:\n${sanitizedPrompt}`,
           },
         ],
       },

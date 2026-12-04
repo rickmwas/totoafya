@@ -8,12 +8,14 @@ export default function LockScreen() {
   const { language } = useLanguageStore();
   const [pin, setPin] = useState('');
 
+  const PIN_LENGTH = 6;
+
   const handleKeyPress = async (num: number) => {
-    if (pin.length < 4) {
+    if (pin.length < PIN_LENGTH) {
       const nextPin = pin + num;
       setPin(nextPin);
       
-      if (nextPin.length === 4) {
+      if (nextPin.length === PIN_LENGTH) {
         const success = await unlockSession(nextPin);
         if (!success) {
           Alert.alert(
@@ -46,8 +48,8 @@ export default function LockScreen() {
       </View>
 
       {/* Dots indicator */}
-      <View className="flex-row gap-6 mb-12">
-        {[1, 2, 3, 4].map((i) => (
+      <View className="flex-row gap-4 mb-12">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
           <View
             key={i}
             className={`w-4.5 h-4.5 rounded-full border-2 border-slate-700 ${
