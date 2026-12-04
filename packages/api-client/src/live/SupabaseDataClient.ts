@@ -426,6 +426,15 @@ export class SupabaseAuthService implements IAuthService {
   }
 
   async signUpMother(identifier: string, pin: string, metadata: Record<string, unknown>): Promise<AuthSessionUser> {
+    const regEnabled =
+      typeof import.meta !== 'undefined' &&
+      (import.meta as any).env?.VITE_ENABLE_MOTHER_REGISTRATION === 'true';
+    if (!regEnabled) {
+      throw new Error(
+        'Self-service mother registration is temporarily paused during database security maintenance. Please register at your health facility.'
+      );
+    }
+
     const email = `${identifier.toLowerCase().replace(/[^a-z0-9]/g, '')}@totoafya.org`;
     const securePin = `toto_${pin}`;
 

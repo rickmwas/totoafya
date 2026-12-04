@@ -348,6 +348,11 @@ const auth = {
   },
   signUpMother: async (identifier, pin, metadata) => {
     if (!supabase) throw new Error('Supabase client not initialized.');
+    if (import.meta.env?.VITE_ENABLE_MOTHER_REGISTRATION !== 'true') {
+      throw new Error(
+        'Self-service mother registration is temporarily paused during database security maintenance. Please register at your health facility.'
+      );
+    }
     const email = `${identifier.toLowerCase().replace(/[^a-z0-9]/g, '')}@totoafya.org`;
     const securePin = `toto_${pin}`;
     const { data: authData, error: authError } = await supabase.auth.signUp({
@@ -542,83 +547,12 @@ const integrations = {
         
       return { file_url: publicUrl };
     },
-    InvokeLLM: async ({ prompt, response_json_schema }) => {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-
-      if (apiKey) {
-        try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
-          
-          const payload = {
-            contents: [
-              {
-                parts: [
-                  {
-                    text: prompt
-                  }
-                ]
-              }
-            ]
-          };
-
-          if (response_json_schema) {
-            const transformSchema = (schema) => {
-              if (!schema || typeof schema !== 'object') return schema;
-              const newSchema = { ...schema };
-              if (typeof newSchema.type === 'string') {
-                newSchema.type = newSchema.type.toUpperCase();
-              }
-              if (newSchema.properties) {
-                const newProps = {};
-                for (const [k, v] of Object.entries(newSchema.properties)) {
-                  newProps[k] = transformSchema(v);
-                }
-                newSchema.properties = newProps;
-              }
-              if (newSchema.items) {
-                newSchema.items = transformSchema(newSchema.items);
-              }
-              return newSchema;
-            };
-
-            payload.generationConfig = {
-              responseMimeType: "application/json",
-              responseSchema: transformSchema(response_json_schema)
-            };
-          }
-
-          const response = await fetch(url, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(payload)
-          });
-
-          if (!response.ok) {
-            const errorText = await response.text();
-            throw new Error(`Gemini API error: ${response.status} - ${errorText}`);
-          }
-
-          const data = await response.json();
-          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (!text) {
-            throw new Error("No response content from Gemini API.");
-          }
-
-          if (response_json_schema) {
-            return JSON.parse(text);
-          } else {
-            return text;
-          }
-        } catch (error) {
-          console.error("Error in InvokeLLM live call:", error);
-          return generateMockResponse(prompt, response_json_schema);
-        }
-      } else {
-        return generateMockResponse(prompt, response_json_schema);
+    InvokeLLM: async ({ response_json_schema = null }) => {
+      if (response_json_schema) {
+        throw new Error('AI assistant is temporarily unavailable during security maintenance.');
       }
-  },
+      return 'AI assistant is temporarily unavailable during security maintenance. For urgent symptoms, please contact your clinic or call 1190.';
+    },
 };
 
 let featureFlagsCache = {
