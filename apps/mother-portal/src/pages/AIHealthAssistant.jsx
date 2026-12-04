@@ -19,10 +19,40 @@ import { PillButton } from '@totoafya/shared-ui';
 import AppShell from '@/components/layout/AppShell';
 import { useLang } from '@/context/LanguageContext';
 
+export const AI_CHATBOT_CONTAINMENT_ACTIVE = true;
+
 export default function AIHealthAssistant() {
   const navigate = useNavigate();
   const { lang } = useLang();
   const isSw = lang === 'sw';
+
+  if (AI_CHATBOT_CONTAINMENT_ACTIVE) {
+    return (
+      <AppShell>
+        <div className="max-w-xl mx-auto px-4 py-12 text-center">
+          <div className="bg-white border border-slate-200 rounded-3xl p-8 shadow-sm">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto mb-4">
+              <Bot className="text-slate-500" size={24} />
+            </div>
+            <h1 className="text-lg font-bold text-slate-900">
+              {isSw ? 'Msaidizi wa Afya wa AI kwa sasa hayupo' : 'AI Health Assistant Temporarily Unavailable'}
+            </h1>
+            <p className="text-sm text-slate-600 mt-2">
+              {isSw
+                ? 'Huduma ya mazungumzo ya AI imesitishwa kwa muda kwa matengenezo ya usalama. Ukiona dalili za hatari (damu, homa kali, kifafa, au maumivu makali), nenda kituo cha afya mara moja au piga 1190.'
+                : 'The AI chat assistant is temporarily disabled during security maintenance. If you notice any danger signs (bleeding, high fever, convulsions, or severe pain), go to the nearest clinic immediately or call 1190.'}
+            </p>
+            <div className="mt-6 flex justify-center gap-3">
+              <PillButton variant="outline" onClick={() => navigate(-1)}>
+                <ArrowLeft size={16} className="mr-1.5" />
+                {isSw ? 'Rudi' : 'Go Back'}
+              </PillButton>
+            </div>
+          </div>
+        </div>
+      </AppShell>
+    );
+  }
 
   const [mother, setMother] = useState(null);
   const [children, setChildren] = useState([]);

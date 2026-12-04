@@ -7,7 +7,24 @@ import { cn } from '@/lib/utils';
 import ReactMarkdown from 'react-markdown';
 import { differenceInWeeks, differenceInDays, parseISO } from 'date-fns';
 
+export const AI_CHATBOT_CONTAINMENT_ACTIVE = true;
+
 export default function PatientChatbot({ mother, children, lang }) {
+  if (AI_CHATBOT_CONTAINMENT_ACTIVE) {
+    return (
+      <div className="p-6 bg-slate-50 border border-slate-200 rounded-[20px] text-center flex flex-col items-center justify-center min-h-[200px]">
+        <Bot className="text-slate-400 mb-2" size={28} />
+        <p className="text-[13px] font-bold text-slate-800">
+          {lang === 'sw' ? 'Msaidizi wa AI kwa sasa hayupo' : 'AI Health Assistant Temporarily Unavailable'}
+        </p>
+        <p className="text-[11px] text-slate-500 mt-1 max-w-[260px] mx-auto">
+          {lang === 'sw'
+            ? 'Huduma hii imesitishwa kwa muda kwa matengenezo ya usalama. Kwa dharura piga 1190.'
+            : 'Temporarily disabled during security maintenance. For urgent symptoms, contact your clinic or call 1190.'}
+        </p>
+      </div>
+    );
+  }
   const caregiverType = mother?.caregiver_type || 'mother';
   const roleLabel = caregiverType === 'father' ? (lang === 'sw' ? 'baba' : 'Dad') 
                   : caregiverType === 'guardian' ? (lang === 'sw' ? 'mlezi' : 'Guardian')
