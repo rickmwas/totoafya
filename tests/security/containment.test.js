@@ -22,8 +22,13 @@ describe('PR #2 Production Privacy & Security Containment', () => {
     }
   });
 
-  it('removes direct browser Gemini API calls and VITE_GEMINI_API_KEY from api-client', () => {
-    for (const file of ['packages/api-client/supabaseClient.js', 'packages/api-client/totoafyaClient.js']) {
+  it('removes direct browser Gemini API calls and VITE_GEMINI_API_KEY from api-client and legacy src', () => {
+    for (const file of [
+      'packages/api-client/supabaseClient.js',
+      'packages/api-client/totoafyaClient.js',
+      'src/api/supabaseClient.js',
+      'src/api/totoafyaClient.js',
+    ]) {
       const src = readRel(file);
       expect(src).not.toContain('VITE_GEMINI_API_KEY');
       expect(src).not.toContain('generativelanguage.googleapis.com');
@@ -38,10 +43,24 @@ describe('PR #2 Production Privacy & Security Containment', () => {
       'apps/facility-pc/src/components/nurse/NurseChatbot.jsx',
       'apps/nurse-portal/src/components/nurse/NurseChatbot.jsx',
       'apps/mother-portal/src/pages/AIHealthAssistant.jsx',
+      'src/components/ai/PatientChatbot.jsx',
+      'src/components/nurse/NurseChatbot.jsx',
     ];
     for (const file of chatbotFiles) {
       const src = readRel(file);
       expect(src).toMatch(/AI_CHATBOT_CONTAINMENT_ACTIVE\s*=\s*true/);
+    }
+  });
+
+  it('pauses live mother self-registration before Auth user creation or mothers insert', () => {
+    for (const file of [
+      'apps/mother-portal/src/pages/Onboarding.jsx',
+      'packages/api-client/src/live/SupabaseDataClient.ts',
+      'packages/api-client/supabaseClient.js',
+      'src/api/supabaseClient.js',
+    ]) {
+      const src = readRel(file);
+      expect(src).toContain('VITE_ENABLE_MOTHER_REGISTRATION');
     }
   });
 

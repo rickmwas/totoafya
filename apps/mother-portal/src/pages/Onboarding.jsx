@@ -104,6 +104,15 @@ export default function Onboarding() {
     setError(null);
 
     try {
+      if (dataClient.mode === 'live' && import.meta.env.VITE_ENABLE_MOTHER_REGISTRATION !== 'true') {
+        setError(
+          isSw
+            ? 'Usajili wa kujihudumia umesitishwa kwa muda kwa matengenezo ya usalama. Tafadhali jisajili kupitia kituo chako cha afya.'
+            : 'Self-service registration is temporarily unavailable during database security maintenance. Please register at your health facility.'
+        );
+        return;
+      }
+
       const selectedFac = facilities.find((f) => f.id === selectedFacilityId) || facilities[0];
 
       // 1. Register mother profile

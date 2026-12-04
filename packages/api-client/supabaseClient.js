@@ -338,6 +338,11 @@ const auth = {
   },
   signUpMother: async (identifier, pin, metadata) => {
     if (!supabase) throw new Error('Supabase client not initialized.');
+    if (getEnv('VITE_ENABLE_MOTHER_REGISTRATION') !== 'true') {
+      throw new Error(
+        'Self-service mother registration is temporarily paused during database security maintenance. Please register at your health facility.'
+      );
+    }
     const email = `${identifier.toLowerCase().replace(/[^a-z0-9]/g, '')}@totoafya.org`;
     const securePin = `toto_${pin}`;
     const { data: authData, error: authError } = await supabase.auth.signUp({

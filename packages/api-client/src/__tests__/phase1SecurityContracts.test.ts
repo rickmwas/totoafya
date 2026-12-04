@@ -117,4 +117,16 @@ describe('Phase 1 Security Contracts', () => {
     expect(sanitizedContext.children[0].full_name).toBe('tok_m_name_3108');
     expect(sanitizedContext.children[0].age_months).toBe(6);
   });
+
+  it('signUpMother fails closed before creating an Auth user or inserting a mother record', async () => {
+    const mockSignUp = vi.fn();
+    (client as any).supabase.auth.signUp = mockSignUp;
+
+    await expect(
+      client.auth.signUpMother('12345678', '123456', { full_name: 'Test Mother' })
+    ).rejects.toThrow(/temporarily paused/i);
+
+    expect(mockSignUp).not.toHaveBeenCalled();
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
 });
