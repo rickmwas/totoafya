@@ -16,7 +16,7 @@ export interface VaccineDose {
 }
 
 export interface KEPIClinicVisit {
-  visitNumber: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  visitNumber: number;
   visitLabelEn: string;
   visitLabelSw: string;
   targetAgeWeeks: number;
@@ -31,6 +31,8 @@ export interface KEPIClinicVisit {
 export interface ImmunizationSchedule {
   dob: string; // ISO date YYYY-MM-DD
   childId?: string;
+  county?: string;
+  isEndemic?: boolean;
   visits: KEPIClinicVisit[];
   totalDoses: number;
 }
@@ -314,14 +316,195 @@ export const KEPI_7_VISIT_DEFINITIONS: Array<{
 ];
 
 /**
- * 100% Deterministic KEPI 7-Visit Vaccine Cascade Generator based on Date of Birth.
+ * 10 Lake-endemic counties in western Kenya designated for routine Malaria (RTS,S / R21) vaccination:
+ * Kisumu, Siaya, Homa Bay, Migori, Kisii, Nyamira, Kakamega, Vihiga, Bungoma, Busia.
  */
-export function calculateKEPISchedule(dob: string | Date, childId?: string): ImmunizationSchedule {
+export const LAKE_ENDEMIC_COUNTIES = [
+  'Kisumu',
+  'Siaya',
+  'Homa Bay',
+  'Migori',
+  'Kisii',
+  'Nyamira',
+  'Kakamega',
+  'Vihiga',
+  'Bungoma',
+  'Busia',
+] as const;
+
+export type LakeEndemicCounty = (typeof LAKE_ENDEMIC_COUNTIES)[number];
+
+export const KENYA_COUNTIES = [
+  'Baringo', 'Bomet', 'Bungoma', 'Busia', 'Elgeyo-Marakwet', 'Embu', 'Garissa',
+  'Homa Bay', 'Isiolo', 'Kajiado', 'Kakamega', 'Kericho', 'Kiambu', 'Kilifi',
+  'Kirinyaga', 'Kisii', 'Kisumu', 'Kitui', 'Kwale', 'Laikipia', 'Lamu',
+  'Machakos', 'Makueni', 'Mandera', 'Marsabit', 'Meru', 'Migori', 'Mombasa',
+  'Murang\'a', 'Nairobi', 'Nakuru', 'Nandi', 'Narok', 'Nyamira', 'Nyandarua',
+  'Nyeri', 'Samburu', 'Siaya', 'Taita-Taveta', 'Tana River', 'Tharaka-Nithi',
+  'Trans Nzoia', 'Turkana', 'Uasin Gishu', 'Vihiga', 'Wajir', 'West Pokot',
+] as const;
+
+/**
+ * Validates whether a county belongs to the 10 Lake-endemic malaria vaccination zones.
+ */
+export function isLakeEndemicCounty(county?: string | null): boolean {
+  if (!county || typeof county !== 'string') return false;
+  const normalized = county.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  return LAKE_ENDEMIC_COUNTIES.some(
+    (c) => c.toLowerCase().replace(/[\s_-]+/g, '') === normalized
+  );
+}
+
+export const KEPI_ENDEMIC_VISIT_DEFINITIONS: Array<{
+  visitNumber: number;
+  visitLabelEn: string;
+  visitLabelSw: string;
+  targetAgeWeeks: number;
+  targetAgeDescriptionEn: string;
+  targetAgeDescriptionSw: string;
+  vaccines: VaccineDose[];
+  clinicalNotesEn: string;
+  clinicalNotesSw: string;
+}> = [
+  KEPI_7_VISIT_DEFINITIONS[0], // Visit 1: Birth (0w)
+  KEPI_7_VISIT_DEFINITIONS[1], // Visit 2: 6 Weeks (6w)
+  KEPI_7_VISIT_DEFINITIONS[2], // Visit 3: 10 Weeks (10w)
+  KEPI_7_VISIT_DEFINITIONS[3], // Visit 4: 14 Weeks (14w)
+  {
+    visitNumber: 5,
+    visitLabelEn: '6 Months Visit',
+    visitLabelSw: 'Ziara ya Miezi 6',
+    targetAgeWeeks: 26,
+    targetAgeDescriptionEn: '6 Months of Age',
+    targetAgeDescriptionSw: 'Miezi 6 ya Umri',
+    vaccines: [
+      ...KEPI_7_VISIT_DEFINITIONS[4].vaccines,
+      {
+        antigen: 'Malaria 1 (RTS,S / R21)',
+        diseaseTarget: 'Plasmodium falciparum Malaria',
+        route: 'Intramuscular',
+        doseNumber: 1,
+        site: 'Left Anterolateral Thigh',
+      },
+    ],
+    clinicalNotesEn:
+      'Initiate 6-monthly Vitamin A supplementation and Dose 1 Malaria vaccine (RTS,S / R21) for Lake-endemic region.',
+    clinicalNotesSw:
+      'Anzisha matone ya Vitamini A na dozi ya 1 ya chanjo ya Malaria (RTS,S / R21) katika kaunti za ziwani.',
+  },
+  {
+    visitNumber: 6,
+    visitLabelEn: '7 Months Visit (Endemic Malaria)',
+    visitLabelSw: 'Ziara ya Miezi 7 (Malaria Maeneo ya Ziwani)',
+    targetAgeWeeks: 30,
+    targetAgeDescriptionEn: '7 Months of Age (4 weeks after Malaria Dose 1)',
+    targetAgeDescriptionSw: 'Miezi 7 ya Umri (wiki 4 baada ya dozi ya 1 ya Malaria)',
+    vaccines: [
+      {
+        antigen: 'Malaria 2 (RTS,S / R21)',
+        diseaseTarget: 'Plasmodium falciparum Malaria',
+        route: 'Intramuscular',
+        doseNumber: 2,
+        site: 'Left Anterolateral Thigh',
+      },
+    ],
+    clinicalNotesEn:
+      'Administer second dose of Malaria vaccine (RTS,S / R21) 4 weeks after dose 1 in Lake-endemic counties.',
+    clinicalNotesSw:
+      'Dozi ya pili ya chanjo ya Malaria (RTS,S / R21) hutolewa wiki 4 baada ya dozi ya kwanza katika kaunti za ziwani.',
+  },
+  {
+    visitNumber: 7,
+    visitLabelEn: '9 Months Visit',
+    visitLabelSw: 'Ziara ya Miezi 9',
+    targetAgeWeeks: 39,
+    targetAgeDescriptionEn: '9 Months of Age',
+    targetAgeDescriptionSw: 'Miezi 9 ya Umri',
+    vaccines: [
+      ...KEPI_7_VISIT_DEFINITIONS[5].vaccines,
+      {
+        antigen: 'Malaria 3 (RTS,S / R21)',
+        diseaseTarget: 'Plasmodium falciparum Malaria',
+        route: 'Intramuscular',
+        doseNumber: 3,
+        site: 'Left Anterolateral Thigh',
+      },
+    ],
+    clinicalNotesEn:
+      'Administer third dose of Malaria vaccine alongside MR 1 and Yellow Fever in Lake-endemic counties.',
+    clinicalNotesSw:
+      'Dozi ya tatu ya chanjo ya Malaria pamoja na ukambi na homa ya manjano katika kaunti za ziwani.',
+  },
+  {
+    ...KEPI_7_VISIT_DEFINITIONS[6],
+    visitNumber: 8,
+  },
+  {
+    visitNumber: 9,
+    visitLabelEn: '24 Months Visit (Endemic Malaria Booster)',
+    visitLabelSw: 'Ziara ya Miezi 24 (Malaria Dozi ya Nyongeza)',
+    targetAgeWeeks: 104,
+    targetAgeDescriptionEn: '24 Months of Age (2 Years)',
+    targetAgeDescriptionSw: 'Miezi 24 ya Umri (Miaka 2)',
+    vaccines: [
+      {
+        antigen: 'Malaria 4 (RTS,S / R21)',
+        diseaseTarget: 'Plasmodium falciparum Malaria',
+        route: 'Intramuscular',
+        doseNumber: 4,
+        site: 'Left Anterolateral Thigh',
+      },
+    ],
+    clinicalNotesEn:
+      'Fourth and final booster dose of Malaria vaccine (RTS,S / R21) completing the endemic pediatric cascade.',
+    clinicalNotesSw:
+      'Dozi ya nne na ya mwisho ya nyongeza ya chanjo ya Malaria (RTS,S / R21) inayokamilisha ratiba ya watoto.',
+  },
+];
+
+/**
+ * 100% Deterministic KEPI Vaccine Cascade Generator based on Date of Birth.
+ * Supports Lake-endemic county Malaria vaccine parameterization (RTS,S / R21 at 6m, 7m, 9m, 24m).
+ */
+export function calculateKEPISchedule(
+  dob: string | Date,
+  childIdOrCounty?: string | { childId?: string; county?: string },
+  countyArg?: string
+): ImmunizationSchedule {
+  let childId: string | undefined;
+  let county: string | undefined;
+
+  if (childIdOrCounty && typeof childIdOrCounty === 'object') {
+    childId = childIdOrCounty.childId;
+    county = childIdOrCounty.county;
+  } else if (typeof childIdOrCounty === 'string') {
+    if (countyArg !== undefined) {
+      childId = childIdOrCounty;
+      county = countyArg;
+    } else {
+      if (
+        isLakeEndemicCounty(childIdOrCounty) ||
+        KENYA_COUNTIES.some((c) => c.toLowerCase() === childIdOrCounty.trim().toLowerCase())
+      ) {
+        county = childIdOrCounty;
+        childId = undefined;
+      } else {
+        childId = childIdOrCounty;
+        county = undefined;
+      }
+    }
+  } else if (countyArg !== undefined) {
+    county = countyArg;
+  }
+
+  const isEndemic = isLakeEndemicCounty(county);
   const dobParsed = parseDateUTC(dob);
   const dobIso = formatDateUTC(dobParsed);
 
+  const definitions = isEndemic ? KEPI_ENDEMIC_VISIT_DEFINITIONS : KEPI_7_VISIT_DEFINITIONS;
+
   let totalDoses = 0;
-  const visits: KEPIClinicVisit[] = KEPI_7_VISIT_DEFINITIONS.map(def => {
+  const visits: KEPIClinicVisit[] = definitions.map((def) => {
     totalDoses += def.vaccines.length;
     const scheduledTime = dobParsed.getTime() + def.targetAgeWeeks * 7 * MS_PER_DAY;
     const scheduledDate = formatDateUTC(new Date(scheduledTime));
@@ -343,6 +526,8 @@ export function calculateKEPISchedule(dob: string | Date, childId?: string): Imm
   return {
     dob: dobIso,
     childId,
+    county,
+    isEndemic,
     visits,
     totalDoses,
   };

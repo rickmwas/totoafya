@@ -174,7 +174,7 @@ export function ChildMilestoneHero({
                 {isSw ? 'Ratiba ya Chanjo' : 'Vaccine Schedule'}
               </span>
               {/* Charcoal text on Amber guarantees 6.71:1 contrast per WCAG 2.1 AA */}
-              <p className="text-sm md:text-base font-bold text-[#1A202C] leading-snug truncate">
+              <p className="text-sm md:text-base font-bold text-[#1A202C] leading-snug break-words">
                 {resolvedVaccineAlert}
               </p>
             </div>
