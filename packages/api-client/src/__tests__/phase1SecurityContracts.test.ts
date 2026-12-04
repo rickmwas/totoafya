@@ -25,6 +25,7 @@ describe('Phase 1 Security Contracts', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createMemoryStorage());
     vi.stubGlobal('navigator', { onLine: true });
+    vi.stubGlobal('WebSocket', class {});
 
     mockFunctionsInvoke = vi.fn();
     mockFrom = vi.fn();

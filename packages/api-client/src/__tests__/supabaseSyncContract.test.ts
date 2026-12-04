@@ -25,6 +25,7 @@ describe('SupabaseDataClient Offline Sync Contract', () => {
     const ls = createMemoryStorage();
     vi.stubGlobal('localStorage', ls);
     vi.stubGlobal('navigator', { onLine: true });
+    vi.stubGlobal('WebSocket', class {});
 
     mockRpc = vi.fn();
     mockFrom = vi.fn(() => {
