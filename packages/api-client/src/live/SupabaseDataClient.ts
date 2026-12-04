@@ -374,6 +374,13 @@ export class SupabaseAuthService implements IAuthService {
         throw new Error('Profile activation required. Please enter the 6-digit Activation Code from your booklet.');
       }
 
+      const activationEnabled =
+        typeof import.meta !== 'undefined' &&
+        (import.meta as any).env?.VITE_ENABLE_MOTHER_ACTIVATION === 'true';
+      if (!activationEnabled) {
+        throw new Error('Profile activation is temporarily paused for security maintenance. Please contact your health facility for assistance.');
+      }
+
       const { data: signUpData, error: signUpError } = await this.supabase.auth.signUp({
         email,
         password: securePin,

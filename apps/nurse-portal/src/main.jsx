@@ -2,7 +2,6 @@ window.__TOTOAFYA_ENV__ = {
   VITE_DATABASE_PROVIDER: import.meta.env.VITE_DATABASE_PROVIDER,
   VITE_SUPABASE_URL: import.meta.env.VITE_SUPABASE_URL,
   VITE_SUPABASE_ANON_KEY: import.meta.env.VITE_SUPABASE_ANON_KEY,
-  VITE_GEMINI_API_KEY: import.meta.env.VITE_GEMINI_API_KEY,
 };
 
 import '@/api/totoafyaClient'
@@ -16,11 +15,10 @@ Sentry.init({
   dsn: import.meta.env.VITE_SENTRY_DSN || "",
   integrations: [
     Sentry.browserTracingIntegration(),
-    Sentry.replayIntegration(),
   ],
   tracesSampleRate: 1.0,
-  replaysSessionSampleRate: 0.1,
-  replaysOnErrorSampleRate: 1.0,
+  replaysSessionSampleRate: 0,
+  replaysOnErrorSampleRate: 0,
   environment: import.meta.env.MODE,
 });
 

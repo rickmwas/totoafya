@@ -16,6 +16,8 @@ const ROLE_COLORS = {
   nurse: 'bg-teal-50 text-teal-700 border-emerald-200',
 };
 
+export const NURSE_CREATION_PAUSED = true;
+
 export default function FacilityNurses({ nurses, facilityId, onRefresh }) {
   const { toast } = useToast();
   const [search, setSearch] = useState('');
@@ -39,6 +41,14 @@ export default function FacilityNurses({ nurses, facilityId, onRefresh }) {
 
   const handleAddNurse = async (e) => {
     e.preventDefault();
+    if (NURSE_CREATION_PAUSED) {
+      toast({
+        title: 'Temporarily Paused',
+        description: 'New nurse profile creation is temporarily paused during database security hardening.',
+        variant: 'destructive',
+      });
+      return;
+    }
     if (!fullName || !email || !pinCode) {
       toast({
         title: 'Validation Error',
@@ -103,13 +113,27 @@ export default function FacilityNurses({ nurses, facilityId, onRefresh }) {
           <p className="text-[14px] text-[#A0A0A0] mt-1">{nurses.length} registered clinic staff members</p>
         </div>
         <button
-          onClick={() => setShowAddForm(true)}
-          className="inline-flex items-center justify-center gap-2 h-10 px-4 bg-[#2E5B47] hover:bg-[#003CE5] active:scale-95 text-white text-[13px] font-bold rounded-[12px] shadow-sm transition-all"
+          onClick={() => !NURSE_CREATION_PAUSED && setShowAddForm(true)}
+          disabled={NURSE_CREATION_PAUSED}
+          title={NURSE_CREATION_PAUSED ? 'Temporarily paused during security maintenance' : 'Register Nurse'}
+          className="inline-flex items-center justify-center gap-2 h-10 px-4 bg-[#2E5B47] hover:bg-[#003CE5] disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 text-white text-[13px] font-bold rounded-[12px] shadow-sm transition-all"
         >
           <UserPlus size={15} />
           Register Nurse
         </button>
       </div>
+
+      {NURSE_CREATION_PAUSED && (
+        <div className="mb-5 p-4 rounded-[14px] bg-amber-50 border border-amber-200 text-amber-900 text-[13px] flex items-start gap-2.5">
+          <Shield size={16} className="mt-0.5 shrink-0 text-amber-700" />
+          <div>
+            <p className="font-bold">Nurse registration temporarily paused</p>
+            <p className="text-[12px] text-amber-800 mt-0.5">
+              New nurse profile creation is disabled while server-side PIN hashing triggers are being deployed. Existing nurse records and login remain active.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Search Filter */}
       <div className="flex items-center gap-2 mb-5 max-w-sm">

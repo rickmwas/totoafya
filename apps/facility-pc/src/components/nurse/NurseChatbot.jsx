@@ -6,7 +6,20 @@ import { Send, Bot, User } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import ReactMarkdown from 'react-markdown';
 
+export const AI_CHATBOT_CONTAINMENT_ACTIVE = true;
+
 export default function NurseChatbot({ patient, children, ancVisits }) {
+  if (AI_CHATBOT_CONTAINMENT_ACTIVE) {
+    return (
+      <div className="p-6 bg-slate-50 border border-slate-200 rounded-[20px] text-center flex flex-col items-center justify-center min-h-[200px]">
+        <Bot className="text-slate-400 mb-2" size={28} />
+        <p className="text-[13px] font-bold text-slate-800">Clinical AI Assistant Temporarily Unavailable</p>
+        <p className="text-[11px] text-slate-500 mt-1 max-w-[280px] mx-auto">
+          Disabled during security maintenance while server-side clinical AI and database hardening are completed.
+        </p>
+      </div>
+    );
+  }
   const [messages, setMessages] = useState([
     {
       role: 'assistant',

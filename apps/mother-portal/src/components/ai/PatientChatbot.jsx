@@ -6,8 +6,10 @@ import ReactMarkdown from 'react-markdown';
 import { differenceInWeeks, differenceInDays, parseISO } from 'date-fns';
 import { evaluateDangerSigns } from '@totoafya/business-logic';
 
+export const AI_CHATBOT_CONTAINMENT_ACTIVE = true;
+
 export default function PatientChatbot({ mother, children, lang, className, initialInput }) {
-  const chatbotEnabled = db.features.isEnabled('enable-chatbot');
+  const chatbotEnabled = !AI_CHATBOT_CONTAINMENT_ACTIVE && db.features.isEnabled('enable-chatbot');
   
   if (!chatbotEnabled) {
     return (
